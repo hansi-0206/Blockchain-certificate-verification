@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Blockchain Certificate Verifier</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom font and styles */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background for a tech/blockchain feel */
+            color: #c9d1d9;
+        }
+        .card {
+            background-color: #161b22;
+            border: 1px solid #30363d;
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.5);
+        }
+        .btn-primary {
+            transition: all 0.2s;
+        }
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 6px rgba(59, 130, 246, 0.4);
+        }
+        /* Style for file input label */
+        .file-upload-label {
+            cursor: pointer;
+            border: 1px dashed #4b5563;
+            transition: background-color 0.2s;
+        }
+        .file-upload-label:hover {
+            background-color: #1f2937;
+        }
+        .file-upload-disabled {
+            cursor: not-allowed;
+            opacity: 0.5;
+            background-color: #30363d !important;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+
+    <!-- Main Verification Card -->
+    <div class="w-full max-w-2xl card rounded-xl p-8 space-y-6">
+        <h1 class="text-3xl font-extrabold text-blue-400 text-center">
+            Decentralized Certificate Ledger
+        </h1>
+        <p class="text-center text-gray-400 text-sm">
+            Simulating verification against a tamper-proof blockchain ledger using JavaScript.
+        </p>
+        
+        <!-- Status and Chain Integrity -->
+        <div id="chainStatus" class="p-3 rounded-lg text-sm font-semibold text-center border-l-4 border-green-500 bg-green-900/30 text-green-400">
+            Chain Status: Initializing...
+        </div>
+
+        <!-- Verification Input -->
+        <div class="space-y-4">
+            <label for="certificateId" class="block text-sm font-medium text-gray-300">
+                Enter Certificate ID Manually:
+            </label>
+            <input type="text" id="certificateId" placeholder="ID to verify, e.g., VAX-987-A"
+                   class="w-full px-4 py-3 bg-gray-700 border border-gray-600 rounded-lg focus:ring-blue-500 focus:border-blue-500 text-lg uppercase text-white"
+                   maxlength="15">
+            
+            <button onclick="verifyCertificateHandler()"
+                    class="w-full btn-primary px-6 py-3 text-base font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-700 shadow-lg">
+                Verify Certificate
+            </button>
+        </div>
+
+        <!-- Image/PDF Upload Section -->
+        <div class="space-y-4 pt-4 border-t border-gray-700">
+            <label for="fileUpload" class="block text-sm font-medium text-gray-300">
+                --- OR Upload Certificate for Scanner Verification ---
+            </label>
+            <label for="fileUpload" id="fileUploadLabel" class="file-upload-label w-full flex items-center justify-center h-24 rounded-lg bg-gray-800/50 text-gray-400">
+                <span id="uploadText">Click here to upload JPG, PNG, or PDF (Max 1MB)</span>
+            </label>
+            <!-- UPDATED: Accept PDF files -->
+            <input type="file" id="fileUpload" accept="image/png, image/jpeg, application/pdf" class="hidden">
+        </div>
+
+        <!-- System Controls -->
+        <div class="pt-4 border-t border-gray-700 flex space-x-4">
+             <div class="w-1/2">
+                <h3 class="text-lg font-bold text-red-400 mb-2">Security Demonstration:</h3>
+                <button onclick="tamperAndCheckChain()"
+                        class="w-full px-4 py-2 text-sm font-semibold rounded-lg text-white bg-red-600 hover:bg-red-700 transition duration-150">
+                    ⚡ Tamper Block #2
+                </button>
+             </div>
+             <div class="w-1/2">
+                <h3 class="text-lg font-bold text-blue-400 mb-2">System Control:</h3>
+                <button onclick="resetLedger()"
+                        class="w-full px-4 py-2 text-sm font-semibold rounded-lg text-white bg-blue-600 hover:bg-blue-700 transition duration-150">
+                    🔄 Reset Ledger
+                </button>
+             </div>
+        </div>
+
+
+        <!-- Result Display Section -->
+        <div id="resultContainer" class="min-h-24 pt-4">
+            <!-- Verification results will be injected here -->
+        </div>
+
+    </div>
+
+    <!-- JavaScript for Blockchain Logic and UI Interaction -->
+    <script>
+        // Use window.crypto for secure, native hashing in the browser
+        const { subtle } = window.crypto;
+        
+        // Gemini API Configuration
+        // NOTE: Your API Key has been inserted here to enable the AI Scanner for local use.
+        const apiKey = "AIzaSyB4IiCVZ08cCUoOjjya9MGeKn4GLj3sOwE"; 
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+        const MAX_RETRIES = 5;
+        
+        // Flag to check if the AI scanner is available
+        const isAIScannerAvailable = apiKey !== "" && apiKey !== "YOUR_PASTED_GEMINI_API_KEY_HERE";
+
+        // Global variable to store the simulated blockchain instance
+        let certificateLedger;
+        let isProcessing = false;
+
+        // --- CRYPTOGRAPHIC HASHING (Replaces Python's hashlib) ---
+
+        /**
+         * Calculates the SHA-256 hash of a JavaScript object asynchronously.
+         */
+        async function calculateHash(data) {
+            const dataString = JSON.stringify(data);
+            const dataBuffer = new TextEncoder().encode(dataString);
+            
+            // SubtleCrypto API for SHA-256 hashing
+            const hashBuffer = await subtle.digest('SHA-256', dataBuffer);
+            
+            // Convert buffer to hex string (required for blockchain hashes)
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+            
+            return hashHex;
+        }
+
+        // --- BLOCK AND BLOCKCHAIN CLASSES ---
+        class Block {
+            constructor(index, timestamp, data, previousHash = '0', hash = null) {
+                this.index = index;
+                this.timestamp = timestamp;
+                this.data = data;
+                this.previousHash = previousHash;
+                this.hash = hash; 
+            }
+
+            getDataForHash() {
+                return {
+                    index: this.index,
+                    timestamp: this.timestamp,
+                    data: this.data,
+                    previousHash: this.previousHash
+                };
+            }
+
+            async calculateHash() {
+                return calculateHash(this.getDataForHash());
+            }
+        }
+
+        class Blockchain {
+            constructor() {
+                this.chain = [];
+            }
+
+            async createGenesisBlock() {
+                const genesisData = {
+                    certificateId: "GENESIS-BLOCK",
+                    message: "Blockchain initialization record."
+                };
+                const genesisBlock = new Block(0, Date.now(), genesisData, '0');
+                genesisBlock.hash = await genesisBlock.calculateHash(); 
+                this.chain.push(genesisBlock);
+                console.log("[Blockchain] Genesis Block created.");
+            }
+
+            getLatestBlock() {
+                return this.chain[this.chain.length - 1];
+            }
+
+            async addCertificate(certificateData) {
+                const latestBlock = this.getLatestBlock();
+                const newIndex = latestBlock.index + 1;
+                
+                const newBlock = new Block(
+                    newIndex,
+                    Date.now(),
+                    certificateData,
+                    latestBlock.hash
+                );
+                
+                newBlock.hash = await newBlock.calculateHash(); 
+                this.chain.push(newBlock);
+                
+                console.log(`[Blockchain] Certificate ${certificateData.certificateId} added to Block #${newIndex}`);
+            }
+
+            async isChainValid() {
+                for (let i = 1; i < this.chain.length; i++) {
+                    const currentBlock = this.chain[i];
+                    const previousBlock = this.chain[i - 1];
+
+                    const recalculatedHash = await currentBlock.calculateHash();
+
+                    if (currentBlock.hash !== recalculatedHash) {
+                        return false;
+                    }
+
+                    if (currentBlock.previousHash !== previousBlock.hash) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            verifyCertificateId(certificateId) {
+                const normalizedId = certificateId.trim().toUpperCase();
+                let foundBlock = null;
+
+                for (const block of this.chain) {
+                    if (block.data && block.data.certificateId === normalizedId) {
+                        foundBlock = block;
+                        break;
+                    }
+                }
+                return foundBlock;
+            }
+        }
+
+
+        // --- UI AND PROTOTYPE EXECUTION ---
+
+        const chainStatusElement = document.getElementById('chainStatus');
+        const resultContainer = document.getElementById('resultContainer');
+        const certificateIdInput = document.getElementById('certificateId');
+        const fileUploadInput = document.getElementById('fileUpload');
+        const uploadTextElement = document.getElementById('uploadText');
+        const fileUploadLabel = document.getElementById('fileUploadLabel');
+
+
+        /**
+         * Generates the mock certificates and adds them to the chain.
+         */
+        async function initializeLedger() {
+            // Reset the ledger state
+            certificateLedger = new Blockchain();
+            await certificateLedger.createGenesisBlock(); 
+            
+            const certificates = [
+                { certificateId: 'VAX-987-A', recipient: 'Alice J. Smith', issueDate: '2024-09-01', issuer: 'State University', course: 'Advanced JS Development' },
+                { certificateId: 'CERT-2025-B', recipient: 'Robert K. Jones', issueDate: '2025-01-15', issuer: 'Tech Institute', course: 'Frontend UI/UX Design' },
+                // Added the user's specific PDF certificate ID here for verification
+                { certificateId: 'M28UR8DCTDA3', recipient: 'Hansika. S', issueDate: '2024-05-03', issuer: 'University of Michigan (Coursera)', course: 'Intro to AR/VR/MR/XR: Technologies, Applications & Issues' }
+            ];
+
+            for (const cert of certificates) {
+                await certificateLedger.addCertificate(cert);
+            }
+            
+            updateChainStatus();
+        }
+
+        /**
+         * Resets the ledger and updates the UI.
+         */
+        window.resetLedger = async function() {
+            resultContainer.innerHTML = '';
+            chainStatusElement.innerHTML = 'Chain Status: Resetting...';
+            await initializeLedger();
+            displayResult('info', 'Ledger has been reset and integrity is confirmed.', null);
+            fileUploadInput.value = null; // Clear file input
+            uploadTextElement.textContent = 'Click here to upload JPG, PNG, or PDF (Max 1MB)';
+        }
+
+        /**
+         * Updates the UI status based on chain validity.
+         */
+        async function updateChainStatus() {
+            const isValid = await certificateLedger.isChainValid();
+            const count = certificateLedger.chain.length - 1; 
+
+            if (isValid) {
+                chainStatusElement.className = 'p-3 rounded-lg text-sm font-semibold text-center border-l-4 border-green-500 bg-green-900/30 text-green-400';
+                chainStatusElement.innerHTML = `Chain Status: **VALID**. Ledger contains **${count}** verified certificates.`;
+            } else {
+                chainStatusElement.className = 'p-3 rounded-lg text-sm font-semibold text-center border-l-4 border-red-500 bg-red-900/30 text-red-400';
+                chainStatusElement.innerHTML = `Chain Status: **TAMPERED!** Chain integrity check **FAILED**.`;
+            }
+        }
+
+        /**
+         * Main function to handle the verification process and display results.
+         */
+        window.verifyCertificateHandler = async function(idToVerify = null) {
+            if (isProcessing) return;
+            
+            const id = idToVerify || certificateIdInput.value.trim();
+            resultContainer.innerHTML = '';
+
+            if (id === '') {
+                displayResult('info', 'Please enter a Certificate ID or upload an image/PDF.');
+                return;
+            }
+
+            isProcessing = true;
+            try {
+                // Ensure the chain is valid before performing verification
+                const chainValid = await certificateLedger.isChainValid();
+
+                if (!chainValid) {
+                    displayResult('error', '⚠️ Chain Tampered! Verification Cannot Be Trusted.', null, true);
+                    return;
+                }
+
+                displayResult('info', `Checking ID **${id.toUpperCase()}** against the blockchain...`);
+
+                // Simulate network delay for verification
+                await new Promise(resolve => setTimeout(resolve, 1000));
+                
+                const foundBlock = certificateLedger.verifyCertificateId(id);
+
+                if (foundBlock) {
+                    const data = foundBlock.data;
+                    displayResult('success', `Certificate ID ${id.toUpperCase()} is **VERIFIED**!`, {
+                        ...data,
+                        blockIndex: foundBlock.index,
+                        txHash: foundBlock.hash
+                    });
+                } else {
+                    displayResult('error', `Certificate ID ${id.toUpperCase()} not found on the ledger.`);
+                }
+            } catch (e) {
+                 displayResult('error', `An error occurred during verification: ${e.message}`);
+                 console.error("Verification error:", e);
+            } finally {
+                isProcessing = false;
+            }
+        }
+
+        /**
+         * Executes the tampering demonstration.
+         */
+        window.tamperAndCheckChain = async function() {
+            if (certificateLedger.chain.length < 3) {
+                 displayResult('info', 'Please ensure at least two certificates have been added to the ledger before tampering.');
+                 return;
+            }
+
+            // Target Block #2 (Index 2 in the chain)
+            const corruptBlock = certificateLedger.chain[2]; 
+            
+            // 1. Maliciously change the data
+            corruptBlock.data.course = "FAKE DIPLOMA TITLE";
+            
+            console.warn(`\n!! ATTACK IN PROGRESS: Block #${corruptBlock.index} data for '${corruptBlock.data.recipient}' has been changed. Hash NOT updated.`);
+            
+            await updateChainStatus(); 
+            
+            displayResult('error', '🚨 Tampering Attempt Detected!', {
+                message: `Block #${corruptBlock.index} data was altered after it was written. The system detected the change because the cryptographic link to the next block is now invalid. **Please click 'Reset Ledger' to continue verification.**`
+            }, true);
+        }
+
+        // --- IMAGE/PDF SCANNER / GEMINI API LOGIC ---
+
+        /**
+         * Retries the API call with exponential backoff.
+         */
+        async function fetchWithRetry(url, options, retries = 0) {
+            try {
+                const response = await fetch(url, options);
+                if (response.status === 429 && retries < MAX_RETRIES) {
+                    const delay = Math.pow(2, retries) * 1000;
+                    console.warn(`Rate limit hit. Retrying in ${delay / 1000}s...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithRetry(url, options, retries + 1);
+                }
+                if (!response.ok) {
+                    const errorJson = await response.json();
+                    throw new Error(`API call failed with status: ${response.status}. Message: ${errorJson.error?.message || response.statusText}`);
+                }
+                return response.json();
+            } catch (error) {
+                if (retries < MAX_RETRIES) {
+                    const delay = Math.pow(2, retries) * 1000;
+                    console.warn(`Fetch error. Retrying in ${delay / 1000}s...`);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchWithRetry(url, options, retries + 1);
+                }
+                throw error;
+            }
+        }
+
+        /**
+         * Converts file to Base64 string.
+         */
+        function fileToGenerativePart(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    // Extract base64 data URL part
+                    const base64Data = reader.result.split(',')[1]; 
+                    resolve({
+                        inlineData: {
+                            data: base64Data,
+                            mimeType: file.type
+                        }
+                    });
+                };
+                reader.onerror = error => reject(error);
+                reader.readAsDataURL(file);
+            });
+        }
+        
+        /**
+         * Performs OCR using the Gemini API to extract the Certificate ID.
+         */
+        async function extractIdFromImage(file) {
+            if (!isAIScannerAvailable) {
+                // This block handles the 403 error reported by the user
+                throw new Error("API Key Missing: AI Scanner is disabled because the environment did not provide the necessary API credentials.");
+            }
+
+            if (isProcessing) return;
+            isProcessing = true;
+            resultContainer.innerHTML = '';
+            uploadTextElement.textContent = 'Analyzing File... (This may take a moment)';
+            displayResult('info', `Analyzing ${file.type.toUpperCase().split('/')[1] || 'FILE'} using the AI Certificate Scanner...`);
+
+            try {
+                const filePart = await fileToGenerativePart(file);
+
+                // Note: The prompt is effective for both images (OCR) and PDFs (document structure/text extraction)
+                const prompt = "Act as an Optical Character Recognition (OCR) specialist. Your task is to extract the unique alphanumeric Certificate ID or Verification Code from the provided document. The ID is typically a short, unique string of letters and numbers associated with a verification link. Return the result in the requested JSON format.";
+                
+                // Define the structured response schema
+                const responseSchema = {
+                    type: "OBJECT",
+                    properties: {
+                        certificateId: {
+                            type: "STRING",
+                            description: "The primary alphanumeric certificate ID extracted from the image or PDF, such as 'M28UR8DCTDA3' or 'VAX-987-A'."
+                        }
+                    },
+                    propertyOrdering: ["certificateId"]
+                };
+
+                const payload = {
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { text: prompt },
+                            filePart
+                        ]
+                    }],
+                    generationConfig: {
+                        responseMimeType: "application/json",
+                        responseSchema: responseSchema
+                    }
+                };
+
+                const json = await fetchWithRetry(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                // Safely parse the JSON response text
+                const jsonResponseText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+                let parsedJson;
+                try {
+                    parsedJson = JSON.parse(jsonResponseText);
+                } catch (e) {
+                    throw new Error(`AI returned malformed JSON: ${jsonResponseText}`);
+                }
+
+                const extractedId = parsedJson?.certificateId?.trim();
+
+                if (!extractedId || extractedId.length < 5) {
+                    throw new Error("AI found text, but it did not meet the criteria for a Certificate ID.");
+                }
+
+                // Inject the found ID into the manual input box
+                certificateIdInput.value = extractedId;
+                
+                displayResult('info', `✅ ID **${extractedId.toUpperCase()}** extracted successfully! Now verifying against the blockchain...`);
+                
+                // Now verify the extracted ID against the blockchain
+                await verifyCertificateHandler(extractedId);
+
+            } catch (error) {
+                console.error("AI Scanning Error:", error);
+                // Provide a clearer message if the ID extraction failed
+                const errorMessage = error.message.includes("AI found text") 
+                    ? "AI Scanner failed to find a valid ID. Please ensure the certificate ID is clear." 
+                    : error.message.includes("API Key Missing") ? error.message : `AI Scanner failed: ${error.message}. Please try entering the ID manually.`;
+                displayResult('error', errorMessage);
+            } finally {
+                isProcessing = false;
+                uploadTextElement.textContent = 'Click here to upload JPG, PNG, or PDF (Max 1MB)';
+                fileUploadInput.value = null; // Clear the input so the same file can be uploaded again
+            }
+        }
+
+        // --- EVENT LISTENERS ---
+
+        fileUploadInput.addEventListener('change', async (event) => {
+            const file = event.target.files[0];
+            if (!file) return;
+            
+            // Check if AI Scanner is available before proceeding with file processing
+            if (!isAIScannerAvailable) {
+                displayResult('error', 'The AI Scanner is currently unavailable. Please enter the Certificate ID manually.');
+                fileUploadInput.value = null;
+                return;
+            }
+
+            const validMimeTypes = ['image/png', 'image/jpeg', 'application/pdf'];
+
+            if (file.size > 1024 * 1024) { // Check for max 1MB size
+                 displayResult('error', 'File size exceeds 1MB limit.');
+                 fileUploadInput.value = null;
+                 return;
+            }
+
+            // Check for PDF in addition to image types
+            if (!validMimeTypes.includes(file.type)) {
+                displayResult('error', 'Unsupported file type. Please upload JPG, PNG, or PDF.');
+                fileUploadInput.value = null;
+                return;
+            }
+
+            uploadTextElement.textContent = `File selected: ${file.name}. Starting analysis...`;
+            await extractIdFromImage(file);
+        });
+
+
+        // --- UTILITIES FOR RESULT DISPLAY ---
+
+        function createDetailItem(key, value) {
+            return `
+                <div class="flex justify-between py-1 border-b border-gray-700 last:border-b-0">
+                    <span class="text-sm font-medium text-gray-400">${key}:</span>
+                    <span class="text-sm font-semibold text-white">${value}</span>
+                </div>
+            `;
+        }
+
+        function displayResult(type, message, details = null, isTampered = false) {
+            let bgColor, borderColor, textColor, iconHtml;
+
+            if (isTampered) {
+                bgColor = 'bg-red-900/40';
+                borderColor = 'border-red-500';
+                textColor = 'text-red-400';
+                iconHtml = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-red-500" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 1.25a8.75 8.75 0 100 17.5 8.75 8.75 0 000-17.5zM8.75 5a1.25 1.25 0 102.5 0 1.25 1.25 0 00-2.5 0zM10 15a.75.75 0 00.75-.75v-5a.75.75 0 00-1.5 0v5a.75.75 0 00.75.75z" clip-rule="evenodd" /></svg>`;
+            }
+            else if (type === 'success') {
+                bgColor = 'bg-green-900/40';
+                borderColor = 'border-green-500';
+                textColor = 'text-green-400';
+                iconHtml = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-green-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            } else if (type === 'error') {
+                bgColor = 'bg-yellow-900/40';
+                borderColor = 'border-yellow-500';
+                textColor = 'text-yellow-400';
+                iconHtml = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-yellow-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.11 0 1.748-.79 1.408-1.89l-6.928-13.856c-.34-.68-.962-.68-1.302 0L5.34 17.11c-.34.68.298 1.89 1.408 1.89z" /></svg>`;
+            } else { // info
+                bgColor = 'bg-blue-900/40';
+                borderColor = 'border-blue-500';
+                textColor = 'text-blue-400';
+                iconHtml = `<svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
+            }
+
+            let detailsHtml = '';
+            if (details) {
+                // If the message is a complex error object from tampering
+                if (details.message) {
+                    detailsHtml = `<p class="mt-2 text-sm text-gray-300">${details.message}</p>`;
+                } else {
+                    // Generate details for a verified certificate
+                    detailsHtml = `
+                        <div class="mt-4 pt-4 border-t border-gray-700 space-y-2">
+                            ${createDetailItem('Recipient', details.recipient)}
+                            ${createDetailItem('Course/Title', details.course)}
+                            ${createDetailItem('Issuer', details.issuer)}
+                            ${createDetailItem('Issue Date', details.issueDate)}
+                            ${createDetailItem('Block Index', `#${details.blockIndex}`)}
+                            ${createDetailItem('Block Hash (TxID)', details.txHash.substring(0, 20) + '...')}
+                        </div>
+                    `;
+                }
+            }
+
+            resultContainer.innerHTML = `
+                <div class="${bgColor} border-l-4 ${borderColor} rounded-lg p-4 shadow-md transition-all duration-300">
+                    <div class="flex items-start">
+                        <div class="flex-shrink-0 mt-0.5">
+                            ${iconHtml}
+                        </div>
+                        <div class="ml-3 w-full">
+                            <p class="text-lg font-bold ${textColor}">
+                                ${message}
+                            </p>
+                            ${detailsHtml}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        // Start the application
+        window.addEventListener('load', () => {
+             initializeLedger();
+             
+             // --- API Key Status Check ---
+             if (!isAIScannerAvailable) {
+                fileUploadInput.disabled = true;
+                fileUploadLabel.classList.add('file-upload-disabled');
+                uploadTextElement.innerHTML = 'AI Scanner disabled: API credentials missing.';
+             }
+             
+             // Allow pressing Enter key to trigger verification
+             certificateIdInput.addEventListener('keypress', function(event) {
+                 if (event.key === 'Enter') {
+                     event.preventDefault();
+                     window.verifyCertificateHandler();
+                 }
+             });
+        });
+
+    </script>
+</body>
+</html>
+cd
